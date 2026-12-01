@@ -68,7 +68,7 @@ input:disabled { background: #f0f0f0; color: #999; cursor: not-allowed; }
 .attendance-status { grid-column:1 / -1; color:#71808a; text-align:center; padding:6px 4px; font-size:13px; }
 #top10Overlay { display:none; position:fixed; inset:0; z-index:1000; padding:68px 20px 20px; background:radial-gradient(circle at top, #17343b 0, #071013 42%, #000 100%); color:#fff; overflow:auto; isolation:isolate; }
 #top10Overlay.visible { display:flex; align-items:center; justify-content:center; }
-#top10Overlay.old-ranking-scroll #rankingGrid { max-height:min(42vh, calc(100vh - 250px), 320px); overflow-y:auto; scrollbar-width:none; overscroll-behavior:contain; }
+#top10Overlay.old-ranking-scroll #rankingGrid { max-height:min(70vh, calc(100vh - 250px), 600px); overflow-y:auto; scrollbar-width:none; overscroll-behavior:contain; }
 #top10Overlay.old-ranking-scroll #rankingGrid::-webkit-scrollbar { display:none; }
 #rankingSystemStatus { position:fixed; top:20px; left:22px; z-index:2; padding:8px 13px; border:1px solid rgba(156,180,184,.45); border-radius:8px; color:#c8d5d8; background:rgba(7,16,19,.7); font-size:14px; font-weight:bold; line-height:1.5; letter-spacing:.3px; white-space:pre-line; }
 #rankingSystemStatus.open { color:#72ffb4; border-color:rgba(114,255,180,.65); }
