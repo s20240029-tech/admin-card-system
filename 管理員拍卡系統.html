@@ -33,6 +33,7 @@ body.idle #versionLabel { color:#aaa; }
 .container { width:min(520px, calc(100% - 96px)); height:auto; max-height:calc(100vh - 24px); margin:0 auto; background:rgba(110,205,230,.34); border-radius:18px; padding:18px; overflow:hidden; transition: background 0.5s ease, border 0.5s ease, box-shadow 0.5s ease; }
 body.on-duty .container { border:1px solid rgba(255,255,255,.32); box-shadow:0 10px 30px rgba(20,45,55,.24); }
 .title { font-size:22px; color:#164b52; text-align:center; margin-bottom:18px; font-weight:bold; }
+.ranking-shortcut-hint { color:#52656b; text-align:center; font-size:13px; font-weight:bold; margin-top:-12px; margin-bottom:12px; }
 input { width:100%; padding:12px; border-radius:12px; font-size:18px; margin-bottom:18px; border:1px solid #ddd; transition: all 0.3s ease; text-align: center; font-weight:bold; }
 input:focus { border-color: #00d2ff; outline: none; box-shadow: 0 0 10px rgba(0,210,255,0.3); }
 input:disabled { background: #f0f0f0; color: #999; cursor: not-allowed; }
@@ -78,6 +79,10 @@ input:disabled { background: #f0f0f0; color: #999; cursor: not-allowed; }
 .top10-panel { width:min(1080px, 100%); max-height:100%; margin:0 auto; transition:opacity .35s ease, transform .35s ease; }
 .top10-title { color:#48ffec; text-align:center; font-size:30px; margin-bottom:8px; letter-spacing:1px; }
 .top10-subtitle { color:#9cb4b8; text-align:center; margin-bottom:24px; }
+.ranking-navigation { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin:-10px 0 18px; }
+.ranking-nav-button { padding:8px 14px; border:1px solid rgba(72,255,236,.38); border-radius:999px; background:rgba(16,33,38,.78); color:#c8d5d8; font-size:14px; font-weight:bold; cursor:pointer; }
+.ranking-nav-button:hover, .ranking-nav-button.active { color:#071013; background:#48ffec; border-color:#48ffec; }
+.ranking-nav-button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
 .ranking-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px; }
 .ranking-grid > .ranking-card-title { grid-column:1 / -1; }
 .ranking-card-wide { grid-column:1 / -1; }
@@ -176,18 +181,20 @@ input:disabled { background:rgba(240,240,240,.5); }
 </style>
 
 <div id="clock"></div>
-<div id="versionLabel">v3.4.7</div>
+<div id="versionLabel">v3.4.9</div>
 <div id="top10Overlay" aria-live="polite">
   <div id="rankingSystemStatus">系統狀態同步中…</div>
   <div id="rankingScheduleCountdown" aria-live="polite"></div>
   <div class="top10-panel">
     <div class="top10-title">🏆當值龍虎榜 首五名</div>
-    <div class="top10-subtitle">拍卡即可激活系統</div>
+    <div class="top10-subtitle">按 ↑／↓ 切換排名・拍卡即可激活系統</div>
+    <nav id="rankingNavigation" class="ranking-navigation" aria-label="快速切換排名"></nav>
     <div id="rankingGrid" class="ranking-grid"><div class="top10-status">排行榜載入中…</div></div>
   </div>
 </div>
 <div class="container">
   <div class="title">管理員拍卡系統</div>
+  <div class="ranking-shortcut-hint">按 ↑／↓ 即時開啟排行榜</div>
   <input type="text" id="cardId" placeholder="請輸入卡號或學生號" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="numeric" pattern="[0-9]*" lang="en" autofocus>
   <div class="hint-box">
     <button id="checkBtn">確認拍卡</button>
@@ -238,6 +245,7 @@ const cardInput = document.getElementById("cardId"); const checkBtn = document.g
 const autoHint = document.getElementById("autoHint"); const startLoading = document.getElementById("startLoading");
 const rankingSystemStatus = document.getElementById("rankingSystemStatus");
 const rankingScheduleCountdown = document.getElementById("rankingScheduleCountdown");
+const rankingNavigation = document.getElementById("rankingNavigation");
 
 function updateRankingSystemStatus(isOpen) {
   rankingSystemStatus.className = isOpen ? "open" : "closed";
@@ -317,6 +325,7 @@ function hideTop10(immediate) {
   rankingTransitionTimer = null;
   rankingData = null;
   rankingIndex = 0;
+  rankingNavigation.innerHTML = "";
   clearTimeout(hideTop10Timer);
   var overlay = document.getElementById("top10Overlay");
   if (!overlay.classList.contains("visible")) return;
@@ -395,6 +404,36 @@ function getRankingItems(data, key) {
   return [];
 }
 
+function updateRankingNavigation() {
+  rankingNavigation.innerHTML = rankingGroups.map(function(group, index) {
+    var label = group.title || group.cards.map(function(card) { return card.title; }).join("／");
+    var active = index === rankingIndex;
+    return '<button type="button" class="ranking-nav-button' + (active ? ' active' : '') +
+      '" data-ranking-index="' + index + '" aria-pressed="' + active + '">' + label + '</button>';
+  }).join("");
+}
+
+function selectRankingGroup(index) {
+  if (!top10Visible || !rankingData || index < 0 || index >= rankingGroups.length) return;
+  rankingIndex = index;
+  updateRankingNavigation();
+  renderCurrentRanking();
+  clearInterval(rankingRotationTimer);
+  rankingRotationTimer = setInterval(function() {
+    rankingIndex = (rankingIndex + 1) % rankingGroups.length;
+    updateRankingNavigation();
+    renderCurrentRanking();
+  }, 20000);
+}
+
+rankingNavigation.addEventListener("click", function(event) {
+  var button = event.target.closest("[data-ranking-index]");
+  if (!button || !top10Visible || !rankingData) return;
+  var index = Number(button.getAttribute("data-ranking-index"));
+  if (!Number.isInteger(index) || index < 0 || index >= rankingGroups.length) return;
+  selectRankingGroup(index);
+});
+
 function getRankingChange(name, rank, key) {
   var previous = rankingHistory[key] && rankingHistory[key][name];
   if (previous === undefined) return '';
@@ -422,20 +461,23 @@ function renderRankingItems(items, unit, key) {
 function renderCurrentRanking() {
   if (!top10Visible || !rankingData) return;
   rankingGroups = getRankingGroups();
+  if (rankingIndex >= rankingGroups.length) rankingIndex = 0;
   var group = rankingGroups[rankingIndex];
+  var selectedIndex = rankingIndex;
   var grid = document.getElementById("rankingGrid");
   var currentLists = Array.from(grid.querySelectorAll(".top10-list:not(.exiting)"));
+  clearTimeout(rankingTransitionTimer);
+  rankingTransitionTimer = null;
   if (currentLists.some(function(list) { return list.querySelector(".top10-row"); })) {
     currentLists.forEach(function(list) { list.classList.add("exiting"); });
     rankingTransitionTimer = setTimeout(function() {
-      if (!top10Visible) return;
+      if (!top10Visible || selectedIndex !== rankingIndex) return;
       grid.innerHTML = renderRankingGroups(group);
-      rankingIndex = (rankingIndex + 1) % rankingGroups.length;
+      rankingTransitionTimer = null;
     }, 700);
     return;
   }
   grid.innerHTML = renderRankingGroups(group);
-  rankingIndex = (rankingIndex + 1) % rankingGroups.length;
 }
 
 function renderRankingGroups(group) {
@@ -460,9 +502,14 @@ window.handleTimeLogRankings = function(data) {
   }
   rankingData = data;
   rankingIndex = 0;
+  updateRankingNavigation();
   renderCurrentRanking();
   clearInterval(rankingRotationTimer);
-  rankingRotationTimer = setInterval(renderCurrentRanking, 20000);
+  rankingRotationTimer = setInterval(function() {
+    rankingIndex = (rankingIndex + 1) % rankingGroups.length;
+    updateRankingNavigation();
+    renderCurrentRanking();
+  }, 20000);
 };
 
 function focusCardInput() {
@@ -484,12 +531,27 @@ document.addEventListener("click", event => {
 });
 document.addEventListener("keydown", event => {
   if (top10Visible) {
+    if ((event.key === "ArrowUp" || event.key === "ArrowDown") && rankingData && rankingGroups.length) {
+      event.preventDefault();
+      var direction = event.key === "ArrowDown" ? 1 : -1;
+      selectRankingGroup((rankingIndex + direction + rankingGroups.length) % rankingGroups.length);
+      return;
+    }
     if (/^\d$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey && !cardInput.disabled) {
       event.preventDefault();
       resetIdleTimer();
       focusCardInput();
       cardInput.value += event.key;
     }
+    return;
+  }
+  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    event.preventDefault();
+    if (isProcessing) return;
+    clearTimeout(idleTimer);
+    htmlEl.classList.add("idle");
+    bodyEl.classList.add("idle");
+    showTop10();
     return;
   }
   resetIdleTimer();
