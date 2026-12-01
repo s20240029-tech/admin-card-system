@@ -68,6 +68,8 @@ input:disabled { background: #f0f0f0; color: #999; cursor: not-allowed; }
 .attendance-status { grid-column:1 / -1; color:#71808a; text-align:center; padding:6px 4px; font-size:13px; }
 #top10Overlay { display:none; position:fixed; inset:0; z-index:1000; padding:68px 20px 20px; background:radial-gradient(circle at top, #17343b 0, #071013 42%, #000 100%); color:#fff; overflow:auto; isolation:isolate; }
 #top10Overlay.visible { display:flex; align-items:center; justify-content:center; }
+#top10Overlay.old-ranking-scroll #rankingGrid { max-height:min(42vh, calc(100vh - 250px), 320px); overflow-y:auto; scrollbar-width:none; overscroll-behavior:contain; }
+#top10Overlay.old-ranking-scroll #rankingGrid::-webkit-scrollbar { display:none; }
 #rankingSystemStatus { position:fixed; top:20px; left:22px; z-index:2; padding:8px 13px; border:1px solid rgba(156,180,184,.45); border-radius:8px; color:#c8d5d8; background:rgba(7,16,19,.7); font-size:14px; font-weight:bold; line-height:1.5; letter-spacing:.3px; white-space:pre-line; }
 #rankingSystemStatus.open { color:#72ffb4; border-color:rgba(114,255,180,.65); }
 #rankingSystemStatus.closed { color:#ff9b9b; border-color:rgba(255,155,155,.65); }
@@ -186,15 +188,13 @@ input:disabled { background:rgba(240,240,240,.5); }
   <div id="rankingSystemStatus">系統狀態同步中…</div>
   <div id="rankingScheduleCountdown" aria-live="polite"></div>
   <div class="top10-panel">
-    <div class="top10-title">🏆當值龍虎榜 首五名</div>
-    <div class="top10-subtitle">按 ↑／↓ 切換排名・拍卡即可激活系統</div>
+    <div class="top10-title">🏆當值龍虎榜 首五名</div> 
     <nav id="rankingNavigation" class="ranking-navigation" aria-label="快速切換排名"></nav>
     <div id="rankingGrid" class="ranking-grid"><div class="top10-status">排行榜載入中…</div></div>
   </div>
 </div>
 <div class="container">
   <div class="title">管理員拍卡系統</div>
-  <div class="ranking-shortcut-hint">按 ↑／↓ 即時開啟排行榜</div>
   <input type="text" id="cardId" placeholder="請輸入卡號或學生號" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="numeric" pattern="[0-9]*" lang="en" autofocus>
   <div class="hint-box">
     <button id="checkBtn">確認拍卡</button>
@@ -226,6 +226,7 @@ var rankingIndex = 0;
 var rankingHistory = {};
 var hideTop10Timer = null;
 var rankingTransitionTimer = null;
+var rankingScrollTimer = null;
 var currentDutyStartTime = "";
 var currentCardId = "";
 var attendanceVisible = false;
@@ -246,6 +247,16 @@ const autoHint = document.getElementById("autoHint"); const startLoading = docum
 const rankingSystemStatus = document.getElementById("rankingSystemStatus");
 const rankingScheduleCountdown = document.getElementById("rankingScheduleCountdown");
 const rankingNavigation = document.getElementById("rankingNavigation");
+const top10Overlay = document.getElementById("top10Overlay");
+
+function preventManualOldRankingScroll(event) {
+  if (top10Visible && top10Overlay.classList.contains("old-ranking-scroll")) {
+    event.preventDefault();
+  }
+}
+
+top10Overlay.addEventListener("wheel", preventManualOldRankingScroll, { passive:false });
+top10Overlay.addEventListener("touchmove", preventManualOldRankingScroll, { passive:false });
 
 function updateRankingSystemStatus(isOpen) {
   rankingSystemStatus.className = isOpen ? "open" : "closed";
@@ -321,6 +332,7 @@ function hideTop10(immediate) {
   bodyEl.classList.remove("top10-visible");
   clearInterval(rankingRotationTimer);
   rankingRotationTimer = null;
+  stopOldRankingAutoScroll();
   clearTimeout(rankingTransitionTimer);
   rankingTransitionTimer = null;
   rankingData = null;
@@ -328,6 +340,8 @@ function hideTop10(immediate) {
   rankingNavigation.innerHTML = "";
   clearTimeout(hideTop10Timer);
   var overlay = document.getElementById("top10Overlay");
+  overlay.classList.remove("old-ranking-scroll");
+  document.getElementById("rankingGrid").scrollTop = 0;
   if (!overlay.classList.contains("visible")) return;
   if (immediate) {
     overlay.classList.remove("visible", "exiting");
@@ -465,6 +479,9 @@ function renderCurrentRanking() {
   var group = rankingGroups[rankingIndex];
   var selectedIndex = rankingIndex;
   var grid = document.getElementById("rankingGrid");
+  stopOldRankingAutoScroll();
+  top10Overlay.classList.toggle("old-ranking-scroll", group.title === "舊排名區");
+  grid.scrollTop = 0;
   var currentLists = Array.from(grid.querySelectorAll(".top10-list:not(.exiting)"));
   clearTimeout(rankingTransitionTimer);
   rankingTransitionTimer = null;
@@ -474,10 +491,35 @@ function renderCurrentRanking() {
       if (!top10Visible || selectedIndex !== rankingIndex) return;
       grid.innerHTML = renderRankingGroups(group);
       rankingTransitionTimer = null;
+      startOldRankingAutoScroll();
     }, 700);
     return;
   }
   grid.innerHTML = renderRankingGroups(group);
+  startOldRankingAutoScroll();
+}
+
+function stopOldRankingAutoScroll() {
+  clearInterval(rankingScrollTimer);
+  rankingScrollTimer = null;
+}
+
+function startOldRankingAutoScroll() {
+  var grid = document.getElementById("rankingGrid");
+  if (!top10Visible || !top10Overlay.classList.contains("old-ranking-scroll") ||
+      grid.scrollHeight <= grid.clientHeight + 1) return;
+  stopOldRankingAutoScroll();
+  rankingScrollTimer = setInterval(function() {
+    if (!top10Visible || !top10Overlay.classList.contains("old-ranking-scroll")) {
+      stopOldRankingAutoScroll();
+      return;
+    }
+    if (grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 1) {
+      stopOldRankingAutoScroll();
+      return;
+    }
+    grid.scrollTop += 1;
+  }, 30);
 }
 
 function renderRankingGroups(group) {
@@ -536,6 +578,10 @@ document.addEventListener("keydown", event => {
       var direction = event.key === "ArrowDown" ? 1 : -1;
       selectRankingGroup((rankingIndex + direction + rankingGroups.length) % rankingGroups.length);
       return;
+    }
+    if (top10Overlay.classList.contains("old-ranking-scroll") &&
+        (["PageDown", "PageUp", "Home", "End"].includes(event.key) || event.code === "Space")) {
+      event.preventDefault();
     }
     if (/^\d$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey && !cardInput.disabled) {
       event.preventDefault();
