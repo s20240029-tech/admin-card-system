@@ -79,6 +79,7 @@ input:disabled { background: #f0f0f0; color: #999; cursor: not-allowed; }
 .top10-title { color:#48ffec; text-align:center; font-size:30px; margin-bottom:8px; letter-spacing:1px; }
 .top10-subtitle { color:#9cb4b8; text-align:center; margin-bottom:24px; }
 .ranking-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px; }
+.ranking-grid > .ranking-card-title { grid-column:1 / -1; }
 .ranking-card-wide { grid-column:1 / -1; }
 .ranking-card { min-width:0; padding:14px; border:1px solid #24434a; border-radius:12px; background:rgba(16,33,38,.92); }
 .ranking-card-title { color:#48ffec; font-size:18px; font-weight:bold; margin-bottom:10px; text-align:center; }
@@ -175,7 +176,7 @@ input:disabled { background:rgba(240,240,240,.5); }
 </style>
 
 <div id="clock"></div>
-<div id="versionLabel">v3.4.6</div>
+<div id="versionLabel">v3.4.7</div>
 <div id="top10Overlay" aria-live="polite">
   <div id="rankingSystemStatus">系統狀態同步中…</div>
   <div id="rankingScheduleCountdown" aria-live="polite"></div>
