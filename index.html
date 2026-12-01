@@ -188,15 +188,13 @@ input:disabled { background:rgba(240,240,240,.5); }
   <div id="rankingSystemStatus">系統狀態同步中…</div>
   <div id="rankingScheduleCountdown" aria-live="polite"></div>
   <div class="top10-panel">
-    <div class="top10-title">🏆當值龍虎榜 首五名</div>
-    <div class="top10-subtitle">按 ↑／↓ 切換排名・拍卡即可激活系統</div>
+    <div class="top10-title">🏆當值龍虎榜 首五名</div> 
     <nav id="rankingNavigation" class="ranking-navigation" aria-label="快速切換排名"></nav>
     <div id="rankingGrid" class="ranking-grid"><div class="top10-status">排行榜載入中…</div></div>
   </div>
 </div>
 <div class="container">
   <div class="title">管理員拍卡系統</div>
-  <div class="ranking-shortcut-hint">按 ↑／↓ 即時開啟排行榜</div>
   <input type="text" id="cardId" placeholder="請輸入卡號或學生號" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="numeric" pattern="[0-9]*" lang="en" autofocus>
   <div class="hint-box">
     <button id="checkBtn">確認拍卡</button>
