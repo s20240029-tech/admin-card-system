@@ -26,6 +26,7 @@ body.on-duty #clock { color:#000; }
 body.idle #clock { color:#000; }
 body.top10-visible #clock { left:22px; right:auto; }
 body.top10-visible #rankingSystemStatus { top:20px; left:22px; }
+body.top10-visible { cursor:none; }
 #versionLabel { position:fixed; left:20px; bottom:16px; color:#71808a; font-size:13px; font-weight:bold; letter-spacing:.3px; z-index:1001; }
 body.on-duty #versionLabel { color:#52656b; }
 body.idle #versionLabel { color:#aaa; }
@@ -59,8 +60,9 @@ input:disabled { background: #f0f0f0; color: #999; cursor: not-allowed; }
 .attendance-count { padding:7px; border-radius:8px; text-align:center; background:rgba(255,255,255,.8); color:#345; font-size:13px; border:1px solid rgba(13,141,141,.12); }
 .attendance-count strong { display:block; font-size:20px; color:#0d8d8d; }
 .attendance-count.absent strong { color:#d25b45; }
-#attendanceList { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:4px; max-height:92px; overflow:hidden; }
-.attendance-row { display:block; min-width:0; padding:6px 7px; border-radius:6px; background:rgba(255,255,255,.8); color:#345; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border-left:3px solid #d25b45; }
+#attendanceList { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:4px; max-height:180px; overflow-y:auto; }
+.attendance-row { display:flex; min-width:0; min-height:38px; align-items:center; justify-content:center; padding:6px 7px; border-radius:8px; background:#fff0f0; color:#912d25; font-size:13px; text-align:center; overflow-wrap:anywhere; border:1px solid #f1b6b6; border-left:3px solid #d25b45; }
+.attendance-row.present { background:#edf8f0; color:#17653a; border-color:#b6dfc5; border-left-color:#1a9c5e; }
 .attendance-row small { display:block; color:#71808a; overflow:hidden; text-overflow:ellipsis; font-size:11px; }
 .attendance-status { grid-column:1 / -1; color:#71808a; text-align:center; padding:6px 4px; font-size:13px; }
 #top10Overlay { display:none; position:fixed; inset:0; z-index:1000; padding:68px 20px 20px; background:radial-gradient(circle at top, #17343b 0, #071013 42%, #000 100%); color:#fff; overflow:auto; isolation:isolate; }
@@ -138,6 +140,8 @@ input:disabled { background:rgba(240,240,240,.5); }
 #message.success { color:#084; background:rgba(238,255,238,.72); border-color:#cfc; }
 #message.short-duty { color:#c00; background:rgba(255,238,238,.78); border-color:#f88; }
 .attendance-count, .attendance-row { background:rgba(255,255,255,.58); border-color:rgba(13,141,141,.2); }
+.attendance-row:not(.present) { background:#fff0f0; color:#912d25; border-color:#f1b6b6; border-left-color:#d25b45; box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none; }
+.attendance-row.present { background:#edf8f0; color:#17653a; border-color:#b6dfc5; border-left-color:#1a9c5e; box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none; }
 .ranking-card { background:rgba(16,33,38,.72); border-color:#24434a; }
 .top10-row { background:rgba(16,33,38,.78); }
 .top10-row:nth-child(1) { background:rgba(245,197,66,.18); }
@@ -171,7 +175,7 @@ input:disabled { background:rgba(240,240,240,.5); }
 </style>
 
 <div id="clock"></div>
-<div id="versionLabel">v3.4.2</div>
+<div id="versionLabel">v3.4.6</div>
 <div id="top10Overlay" aria-live="polite">
   <div id="rankingSystemStatus">系統狀態同步中…</div>
   <div id="rankingScheduleCountdown" aria-live="polite"></div>
@@ -199,7 +203,7 @@ input:disabled { background:rgba(240,240,240,.5); }
       <div class="attendance-count">已到<strong id="presentCount">--</strong></div>
       <div class="attendance-count absent">未到<strong id="absentCount">--</strong></div>
     </div>
-    <div id="attendanceList"><div class="attendance-status">Coming Soon~</div></div>
+    <div id="attendanceList"><div class="attendance-status">正在載入今日出勤資料…</div></div>
   </section>
 </div>
 
@@ -217,6 +221,7 @@ var rankingTransitionTimer = null;
 var currentDutyStartTime = "";
 var currentCardId = "";
 var attendanceVisible = false;
+var attendanceResponse = null;
 var localAttendance = loadLocalAttendance();
 var activeJsonpRequests = {};
 var scheduleCountdownTimer = null;
@@ -468,15 +473,25 @@ function focusCardInput() {
 focusCardInput();
 window.addEventListener("DOMContentLoaded", focusCardInput);
 window.addEventListener("load", focusCardInput);
-document.addEventListener("click", () => { resetIdleTimer(); cardInput.focus(); });
-document.addEventListener("keydown", event => {
-  var rankingWasVisible = top10Visible;
-  resetIdleTimer();
-  if (rankingWasVisible && /^\d$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey && document.activeElement !== cardInput && !cardInput.disabled) {
-    cardInput.focus();
-    cardInput.value += event.key;
+document.addEventListener("click", event => {
+  if (top10Visible) {
     event.preventDefault();
+    return;
   }
+  resetIdleTimer();
+  cardInput.focus();
+});
+document.addEventListener("keydown", event => {
+  if (top10Visible) {
+    if (/^\d$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey && !cardInput.disabled) {
+      event.preventDefault();
+      resetIdleTimer();
+      focusCardInput();
+      cardInput.value += event.key;
+    }
+    return;
+  }
+  resetIdleTimer();
 }, true);
 cardInput.addEventListener("input", () => {
   cardInput.value = cardInput.value.replace(/\D/g, "");
@@ -506,6 +521,13 @@ function sendJsonp(url, requestKey) {
   script.onerror = () => {
     if (requestKey) delete activeJsonpRequests[requestKey];
     script.remove();
+    if (requestKey === "todayAttendance") {
+      attendanceResponse = null;
+      document.getElementById("presentCount").innerText = "--";
+      document.getElementById("absentCount").innerText = "--";
+      showAttendanceStatus("無法載入今日出勤資料，請稍後重試");
+      return;
+    }
     isProcessing = false;
     setUiLock(false);
     cardInput.value = "";
@@ -516,7 +538,10 @@ function sendJsonp(url, requestKey) {
 }
 
 function showAttendanceStatus(text) {
-  document.getElementById("attendanceList").innerHTML = '<div class="attendance-status">' + text + '</div>';
+  var status = document.createElement("div");
+  status.className = "attendance-status";
+  status.textContent = text;
+  document.getElementById("attendanceList").replaceChildren(status);
 }
 
 function getTodayKey() {
@@ -539,13 +564,13 @@ function saveLocalAttendance(data) {
 }
 
 function renderLocalAttendance() {
-  document.getElementById("presentCount").innerText = "--";
-  document.getElementById("absentCount").innerText = "--";
-  if (!localAttendance.length) {
-    showAttendanceStatus("Coming Soon~");
+  if (attendanceResponse) {
+    renderTodayAttendance(attendanceResponse);
     return;
   }
-  showAttendanceStatus("Coming Soon~");
+  document.getElementById("presentCount").innerText = "--";
+  document.getElementById("absentCount").innerText = "--";
+  showAttendanceStatus("正在載入今日出勤資料…");
 }
 
 function recordCompletedAttendance(data) {
@@ -557,7 +582,8 @@ function recordCompletedAttendance(data) {
 
 function getAttendanceItems(data, names) {
   var source = data[names.find(name => Array.isArray(data[name]))] || [];
-  return source.map(item => typeof item === "string" ? { name: item } : item);
+  return source.map(item => typeof item === "string" ? { name: item } : item)
+    .filter(item => item && typeof item === "object");
 }
 
 function normalizeAttendanceKey(value) {
@@ -573,9 +599,7 @@ function getAttendanceKeyCandidates(item) {
     item.studentNum,
     item.id,
     item.name,
-    item.studentName,
-    item.className,
-    item.studentClass
+    item.studentName
   ].filter(value => value !== undefined && value !== null && String(value).trim() !== "").map(normalizeAttendanceKey)));
 }
 
@@ -583,11 +607,30 @@ function normalizePeriodName(value) {
   return String(value || "").replace(/\s+/g, "").toLowerCase();
 }
 
+function getCurrentAttendancePeriod() {
+  var mode = normalizePeriodName(currentMode);
+  if (mode.indexOf("午息") !== -1) return "午息";
+  if (mode.indexOf("放學") !== -1) return "放學";
+  return "";
+}
+
+function getItemPeriod(item) {
+  return item && (item.period || item.mode || item.shift || item.timePeriod ||
+    item.currentMode || item["G"] || item.periodName || "");
+}
+
+function matchesAttendancePeriod(value) {
+  var period = normalizePeriodName(value);
+  if (!period) return false;
+  return period === normalizePeriodName(currentMode) ||
+    period === normalizePeriodName(getCurrentAttendancePeriod());
+}
+
 function matchesCurrentPeriod(item) {
   if (!currentMode) return true;
-  var itemPeriod = item && (item.period || item.mode || item.shift || item.timePeriod || item.currentMode || item["G"] || item["periodName"] || "");
+  var itemPeriod = getItemPeriod(item);
   if (!itemPeriod || String(itemPeriod).trim() === "") return false;
-  return normalizePeriodName(itemPeriod) === normalizePeriodName(currentMode);
+  return matchesAttendancePeriod(itemPeriod);
 }
 
 function isInTodayLog(student, todayLog) {
@@ -596,58 +639,130 @@ function isInTodayLog(student, todayLog) {
   return todayLog.some(logItem => getAttendanceKeyCandidates(logItem).some(key => studentKeys.includes(key)));
 }
 
+function isRequiredForPeriod(student, period) {
+  var required = student.requiredPeriod;
+  if (Array.isArray(required)) {
+    return required.map(normalizePeriodName).includes(normalizePeriodName(period));
+  }
+  if (required) {
+    return String(required).split(/[、,，]/).some(value =>
+      normalizePeriodName(value) === normalizePeriodName(period));
+  }
+  var itemPeriod = getItemPeriod(student);
+  return !itemPeriod || matchesAttendancePeriod(itemPeriod);
+}
+
+function hasPresentPeriod(student, period) {
+  return Array.isArray(student.presentPeriods) &&
+    student.presentPeriods.map(normalizePeriodName).includes(normalizePeriodName(period));
+}
+
+function uniqueAttendanceItems(items) {
+  var unique = [];
+  items.forEach(function(item) {
+    if (!getAttendanceKeyCandidates(item).length || isInTodayLog(item, unique)) return;
+    unique.push(item);
+  });
+  return unique;
+}
+
+function renderAttendanceRow(item, isPresent) {
+  var name = String(item.name || item.studentName || item.cardId || item.studentId || "未命名").trim();
+  var row = document.createElement("div");
+  row.className = "attendance-row" + (isPresent ? " present" : "");
+  row.textContent = name;
+  return row;
+}
+
+function renderTodayAttendance(data) {
+  var period = getCurrentAttendancePeriod();
+  if (!period) {
+    showAttendanceStatus("正在等待當值時段資料…");
+    return;
+  }
+
+  var students = getAttendanceItems(data, ["students", "allStudents", "studentList"])
+    .filter(item => isRequiredForPeriod(item, period));
+  var present = getAttendanceItems(data, ["checkedIn", "present", "arrived", "today"])
+    .filter(item => !getItemPeriod(item) || matchesAttendancePeriod(getItemPeriod(item)));
+  var absent = getAttendanceItems(data, ["absent", "notArrived", "missing"])
+    .filter(item => !getItemPeriod(item) || matchesAttendancePeriod(getItemPeriod(item)));
+  var localTodayLog = localAttendance.filter(matchesCurrentPeriod);
+  var hasCheckedInList = Array.isArray(data.checkedIn);
+  var list = document.getElementById("attendanceList");
+  list.replaceChildren();
+
+  if (students.length) {
+    students = uniqueAttendanceItems(students);
+    var presentStudents = students.filter(function(student) {
+      return hasPresentPeriod(student, period) ||
+        isInTodayLog(student, present) || isInTodayLog(student, localTodayLog);
+    });
+    students.forEach(function(student) {
+      list.appendChild(renderAttendanceRow(student, presentStudents.includes(student)));
+    });
+    var allPresent = uniqueAttendanceItems(present.concat(localTodayLog, presentStudents));
+    var apiPresentCount = Number(data.presentCount);
+    var presentCount = hasCheckedInList
+      ? allPresent.length
+      : Math.max(allPresent.length, Number.isFinite(apiPresentCount) ? apiPresentCount : 0);
+    document.getElementById("presentCount").innerText = String(presentCount);
+    document.getElementById("absentCount").innerText = String(students.length - presentStudents.length);
+  } else {
+    var statusItems = uniqueAttendanceItems(absent);
+    var locallyPresent = uniqueAttendanceItems(localTodayLog);
+    statusItems.forEach(function(item) {
+      var isPresent = isInTodayLog(item, present) || isInTodayLog(item, locallyPresent);
+      list.appendChild(renderAttendanceRow(item, isPresent));
+    });
+    var apiPresentCount = Number(data.presentCount);
+    var apiAbsentCount = Number(data.absentCount);
+    var localAndServerCheckIns = uniqueAttendanceItems(present.concat(locallyPresent)).length;
+    document.getElementById("presentCount").innerText = String(hasCheckedInList
+      ? localAndServerCheckIns
+      : Math.max(localAndServerCheckIns, Number.isFinite(apiPresentCount) ? apiPresentCount : 0));
+    document.getElementById("absentCount").innerText = String(
+      Number.isFinite(apiAbsentCount)
+        ? apiAbsentCount
+        : statusItems.filter(item => !isInTodayLog(item, present) && !isInTodayLog(item, locallyPresent)).length
+    );
+  }
+
+  if (!list.children.length) {
+    showAttendanceStatus("此時段暫無應出勤人員");
+  }
+}
+
 function loadTodayAttendance() {
   if (isProcessing) return;
   attendanceVisible = true;
-  showAttendanceStatus("正在載入今日出勤資料…");
+  if (!attendanceResponse) showAttendanceStatus("正在載入今日出勤資料…");
   sendJsonp(API + "?action=todayAttendance&callback=handleTodayAttendance&t=" + new Date().getTime(), "todayAttendance");
 }
 
 window.handleTodayAttendance = function(data) {
-  if (!data || data.status === "error" || data.allow !== undefined && !data.students && !data.allStudents && !data.attendance) {
-    renderLocalAttendance();
-    showAttendanceStatus("Coming Soon~");
-    return;
-  }
-
-  var students = getAttendanceItems(data, ["students", "allStudents", "studentList"]).filter(item => matchesCurrentPeriod(item));
-  var present = getAttendanceItems(data, ["present", "checkedIn", "arrived", "today"]).filter(item => matchesCurrentPeriod(item));
-  var absent = getAttendanceItems(data, ["absent", "notArrived", "missing"]).filter(item => matchesCurrentPeriod(item));
-  var localTodayLog = localAttendance.filter(item => matchesCurrentPeriod(item));
-  var todayLog = present.concat(localTodayLog.map(item => ({ key: item.key, name: item.name, cardId: item.key, studentId: item.key, period: item.period || currentMode })));
-  var uniqueTodayLog = [];
-  var todayLogKeys = new Set();
-  todayLog.forEach(item => {
-    var keys = getAttendanceKeyCandidates(item);
-    if (!keys.length) {
-      return;
-    }
-    var isDuplicate = keys.some(key => todayLogKeys.has(key));
-    if (!isDuplicate) {
-      uniqueTodayLog.push(item);
-      keys.forEach(key => todayLogKeys.add(key));
-    }
-  });
-
-  if (!students.length && absent.length) {
-    students = absent;
-  }
-  if (students.length) {
-    absent = students.filter(item => !isInTodayLog(item, uniqueTodayLog));
-  } else if (absent.length) {
-    absent = absent.filter(item => !isInTodayLog(item, uniqueTodayLog));
-  }
-
-  if (!students.length && absent.length === 0 && present.length === 0 && localAttendance.length === 0) {
+  if (!data || data.status === "error") {
+    attendanceResponse = null;
     document.getElementById("presentCount").innerText = "--";
     document.getElementById("absentCount").innerText = "--";
-    showAttendanceStatus("Coming Soon~");
+    showAttendanceStatus("無法載入今日出勤資料，請稍後重試");
     return;
   }
 
-  document.getElementById("presentCount").innerText = "--";
-  document.getElementById("absentCount").innerText = "--";
-  showAttendanceStatus("Coming Soon~");
+  if (!Array.isArray(data.students) && !Array.isArray(data.allStudents) &&
+      !Array.isArray(data.studentList) && !Array.isArray(data.present) &&
+      !Array.isArray(data.absent) && !Array.isArray(data.checkedIn) &&
+      !Array.isArray(data.arrived) && !Array.isArray(data.notArrived) &&
+      !Array.isArray(data.missing)) {
+    attendanceResponse = null;
+    document.getElementById("presentCount").innerText = "--";
+    document.getElementById("absentCount").innerText = "--";
+    showAttendanceStatus("出勤資料回應格式不正確");
+    return;
+  }
+
+  attendanceResponse = data;
+  renderTodayAttendance(attendanceResponse);
 };
 
 function autoCheck() { if(!isProcessing) sendJsonp(API + "?callback=handleAutoCheck&t=" + new Date().getTime(), "autoCheck"); }
@@ -657,7 +772,11 @@ window.handleAutoCheck = function(d) {
   if (d.allow) {
     updateRankingSystemStatus(true);
     document.getElementById("attendancePanel").style.display = "block";
+    var previousMode = currentMode;
     canCheckIn = true; currentMode = d.mode;
+    if (currentMode !== previousMode) {
+      loadTodayAttendance();
+    }
     htmlEl.classList.add("on-duty"); bodyEl.classList.add("on-duty");
     if (!idleTimer) resetIdleTimer();
     checkBtn.style.display = "block";
@@ -679,6 +798,10 @@ resetIdleTimer();
 loadTodayAttendance();
 var AUTO_CHECK_INTERVAL = 10000;
 autoCheck(); setInterval(autoCheck, AUTO_CHECK_INTERVAL);
+var ATTENDANCE_REFRESH_INTERVAL = 30000;
+setInterval(function() {
+  if (canCheckIn && !isProcessing) loadTodayAttendance();
+}, ATTENDANCE_REFRESH_INTERVAL);
 
 function setUiLock(isLocked) { cardInput.disabled = isLocked; checkBtn.disabled = isLocked; document.getElementById("loading").style.display = isLocked ? "block" : "none"; }
 
@@ -744,10 +867,10 @@ window.handleCheckIn = function(data) {
     logStatus === "rejected" || logStatus === "已拒絕" || logStatus === "拒絕";
   if (data.status === "ok" && !isLogRejected) { 
     resetIdleTimer();
+    recordCompletedAttendance(data);
     if (data.type === "start") {
       currentDutyStartTime = data.time || "";
       localStorage.setItem("dutyStart-" + currentCardId, currentDutyStartTime);
-      recordCompletedAttendance(data);
       showMessage("success", "✅ " + data.msg + "\n\n姓名：" + data.name + "\n時段：" + data.period + "\n開始當值時間：" + formatDutyTime(data.time) );
     } else {
       var savedStartTime = localStorage.getItem("dutyStart-" + currentCardId) || "";
